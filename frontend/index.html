@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>FraudGuard AI</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/vis/4.21.0/vis.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/vis/4.21.0/vis.min.css">
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family: -apple-system, sans-serif; background:#0f1117; color:#e8eaf0; height:100vh; display:flex; flex-direction:column; }
+
+    .header { background:#1a1d2e; border-bottom:1px solid #2d3148; padding:12px 20px; display:flex; align-items:center; justify-content:space-between; }
+    .header h1 { font-size:18px; font-weight:600; }
+    .header h1 span { color:#6c63ff; }
+    .stats { display:flex; gap:24px; }
+    .stat-val { font-size:20px; font-weight:700; text-align:center; }
+    .stat-lbl { font-size:11px; color:#8892b0; }
+
+    .main { display:grid; grid-template-columns:280px 1fr 320px; flex:1; overflow:hidden; }
+
+    .feed-panel { background:#1a1d2e; border-right:1px solid #2d3148; overflow-y:auto; display:flex; flex-direction:column; }
+    .panel-title { padding:12px 16px; font-size:12px; font-weight:600; color:#8892b0; text-transform:uppercase; letter-spacing:0.05em; border-bottom:1px solid #2d3148; }
+    .txn-item { padding:12px 16px; border-bottom:1px solid #1e2235; cursor:pointer; transition:background 0.15s; }
+    .txn-item:hover { background:#242740; }
+    .txn-item.selected { background:#2d3160; border-left:3px solid #6c63ff; }
+    .txn-id { font-size:11px; font-family:monospace; color:#ccd6f6; }
+    .txn-amount { font-size:15px; font-weight:600; margin:4px 0; }
+    .txn-meta { display:flex; justify-content:space-between; align-items:center; }
+    .txn-device { font-size:11px; color:#8892b0; }
+    .badge { font-size:10px; font-weight:700; padding:2px 8px; border-radius:99px; }
+    .badge-HIGH { background:#ff4444; color:#fff; }
+    .badge-MEDIUM { background:#ff9500; color:#000; }
+    .badge-LOW { background:#34c759; color:#000; }
+    .badge-pending { background:#2d3148; color:#8892b0; }
+
+    .analyze-form { padding:12px; border-top:1px solid #2d3148; margin-top:auto; }
+    .analyze-form input { width:100%; background:#1e2235; border:1px solid #2d3148; border-radius:6px; padding:7px 10px; color:#fff; font-size:12px; margin-bottom:6px; }
+    .analyze-btn { width:100%; padding:8px; background:#6c63ff; color:#fff; border:none; border-radius:6px; font-size:13px; font-weight:600; cursor:pointer; }
+    .analyze-btn:hover { background:#5a52e0; }
+
+    .graph-panel { background:#0f1117; position:relative; }
+    #graph-container { width:100%; height:100%; }
+    .graph-placeholder { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); text-align:center; color:#4a5070; }
+    .graph-placeholder p { font-size:14px; margin-top:8px; }
+
+    .explain-panel { background:#1a1d2e; border-left:1px solid #2d3148; overflow-y:auto; }
+    .score-circle { width:80px; height:80px; border-radius:50%; margin:20px auto; display:flex; align-items:center; justify-content:center; flex-direction:column; border:3px solid #2d3148; }
+    .score-num { font-size:24px; font-weight:700; }
+    .score-sub { font-size:10px; color:#8892b0; }
+    .explain-body { padding:0 16px 16px; }
+    .explain-text { font-size:13px; line-height:1.7; color:#ccd6f6; background:#131625; border-radius:8px; padding:12px; margin-bottom:16px; }
+    .factors-title { font-size:11px; font-weight:600; color:#8892b0; text-transform:uppercase; letter-spacing:0.05em; margin-bottom:8px; }
+    .factor-row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid #1e2235; font-size:13px; }
+    .factor-pts { color:#ff6b6b; font-weight:600; }
+    .rec-btn { display:block; width:calc(100% - 32px); margin:12px 16px; padding:10px; border-radius:8px; text-align:center; font-size:13px; font-weight:600; border:none; cursor:pointer; }
+    .rec-BLOCK { background:#ff4444; color:#fff; }
+    .rec-REVIEW { background:#ff9500; color:#000; }
+    .rec-APPROVE { background:#34c759; color:#000; }
+    .action-row { display:flex; gap:8px; padding:0 16px 16px; }
+    .action-btn { flex:1; padding:8px; border-radius:6px; font-size:12px; font-weight:600; border:1px solid #2d3148; cursor:pointer; background:transparent; color:#8892b0; }
+    .action-btn:hover { background:#242740; }
+    .empty-explain { text-align:center; padding:40px 20px; color:#4a5070; font-size:14px; }
+    .loading-text { text-align:center; padding:40px 20px; color:#8892b0; font-size:13px; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Fraud<span>Guard</span> AI <span style="font-size:12px;color:#8892b0;font-weight:400;margin-left:8px;">powered by TigerGraph</span></h1>
+  <div class="stats">
+    <div><div class="stat-val" id="stat-txns">—</div><div class="stat-lbl">Transactions</div></div>
+    <div><div class="stat-val" id="stat-devices">—</div><div class="stat-lbl">Devices</div></div>
+    <div><div class="stat-val" id="stat-domains">—</div><div class="stat-lbl">Email Domains</div></div>
+  </div>
+</div>
+
+<div class="main">
+
+  <div class="feed-panel">
+    <div class="panel-title">Demo Transactions</div>
+    <div id="txn-feed"></div>
+    <div class="analyze-form">
+      <input id="inp-txn" placeholder="Transaction ID" value="2987004">
+      <input id="inp-amt" placeholder="Amount" type="number" value="3200">
+      <input id="inp-email" placeholder="Email domain" value="gmail.com">
+      <input id="inp-device" placeholder="Device info" value="Windows">
+      <input id="inp-dtype" placeholder="Device type" value="desktop">
+      <button class="analyze-btn" onclick="analyzeTransaction()">Analyze Transaction</button>
+    </div>
+  </div>
+
+  <div class="graph-panel">
+    <div class="graph-placeholder" id="graph-placeholder">
+      <div style="font-size:48px;">◎</div>
+      <p>Click a transaction to see<br>its fraud network</p>
+    </div>
+    <div id="graph-container"></div>
+  </div>
+
+  <div class="explain-panel">
+    <div class="panel-title">AI Fraud Analysis</div>
+    <div id="explain-content">
+      <div class="empty-explain">Select a transaction<br>to see AI analysis</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const API = "http://localhost:8000";
+let network = null;
+
+const demos = [
+  { id:"2987004", amt:3200,  email:"gmail.com",     device:"Windows",              dtype:"desktop" },
+  { id:"2987008", amt:15,    email:"anonymous.com",  device:"iOS Device",           dtype:"mobile"  },
+  { id:"2987010", amt:75,    email:"gmail.com",      device:"Windows",              dtype:"desktop" },
+  { id:"2987016", amt:30,    email:"aol.com",        device:"MacOS",                dtype:"desktop" },
+  { id:"2987057", amt:500,   email:"yahoo.com",      device:"SM-G930V Build/NRD90M",dtype:"mobile"  },
+];
+
+async function loadStats() {
+  try {
+    const r = await fetch(`${API}/fraud-report`);
+    const d = await r.json();
+    document.getElementById('stat-txns').textContent    = Number(d.total_transactions).toLocaleString();
+    document.getElementById('stat-devices').textContent  = Number(d.total_devices).toLocaleString();
+    document.getElementById('stat-domains').textContent  = Number(d.total_email_domains).toLocaleString();
+  } catch(e) { console.error('Stats failed:', e); }
+}
+
+function renderFeed() {
+  document.getElementById('txn-feed').innerHTML = demos.map(t => `
+    <div class="txn-item" id="item-${t.id}" onclick="selectDemo('${t.id}',${t.amt},'${t.email}','${t.device}','${t.dtype}')">
+      <div class="txn-id">${t.id}</div>
+      <div class="txn-amount">$${t.amt.toLocaleString()}</div>
+      <div class="txn-meta">
+        <span class="txn-device">${t.device.substring(0,20)}</span>
+        <span class="badge badge-pending" id="badge-${t.id}">PENDING</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function selectDemo(id, amt, email, device, dtype) {
+  document.querySelectorAll('.txn-item').forEach(el => el.classList.remove('selected'));
+  const el = document.getElementById(`item-${id}`);
+  if (el) el.classList.add('selected');
+  document.getElementById('inp-txn').value    = id;
+  document.getElementById('inp-amt').value    = amt;
+  document.getElementById('inp-email').value  = email;
+  document.getElementById('inp-device').value = device;
+  document.getElementById('inp-dtype').value  = dtype;
+  analyzeTransaction();
+}
+
+async function analyzeTransaction() {
+  const txnId  = document.getElementById('inp-txn').value;
+  const amount = parseFloat(document.getElementById('inp-amt').value);
+  const email  = document.getElementById('inp-email').value;
+  const device = document.getElementById('inp-device').value;
+  const dtype  = document.getElementById('inp-dtype').value;
+
+  document.getElementById('explain-content').innerHTML =
+    '<div class="loading-text">Analyzing with TigerGraph + Gemini AI...</div>';
+
+  try {
+    const r = await fetch(`${API}/analyze-transaction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transaction_id: txnId,
+        amount: amount,
+        email_domain: email,
+        device_info: device,
+        device_type: dtype
+      })
+    });
+    const data = await r.json();
+
+    const badge = document.getElementById(`badge-${txnId}`);
+    if (badge) {
+      badge.textContent  = data.risk_level;
+      badge.className    = `badge badge-${data.risk_level}`;
+    }
+
+    renderExplanation(data);
+    renderGraph(data);
+
+  } catch(e) {
+    document.getElementById('explain-content').innerHTML =
+      `<div class="empty-explain">Error: ${e.message}<br><small>Is the API running?</small></div>`;
+  }
+}
+
+function renderExplanation(data) {
+  const colors = { HIGH:'#ff4444', MEDIUM:'#ff9500', LOW:'#34c759' };
+  const color  = colors[data.risk_level] || '#6c63ff';
+
+  const factorsHtml = (data.factors || []).map(f => `
+    <div class="factor-row">
+      <span>${f.description}</span>
+      <span class="factor-pts">+${f.points}</span>
+    </div>
+  `).join('') || '<div style="color:#4a5070;font-size:13px;">No risk factors</div>';
+
+  document.getElementById('explain-content').innerHTML = `
+    <div class="score-circle" style="border-color:${color}">
+      <div class="score-num" style="color:${color}">${data.risk_score}</div>
+      <div class="score-sub">/ 100</div>
+    </div>
+    <button class="rec-btn rec-${data.risk_level}">${data.recommendation}</button>
+    <div class="explain-body">
+      <div class="explain-text">${data.explanation}</div>
+      <div class="factors-title">Risk factors</div>
+      ${factorsHtml}
+      <div style="margin-top:8px;font-size:12px;color:#4a5070;">
+        Shared device transactions: ${data.shared_device_count}
+      </div>
+    </div>
+    <div class="action-row">
+      <button class="action-btn" onclick="alert('Marked as confirmed fraud')">Confirm Fraud</button>
+      <button class="action-btn" onclick="alert('Marked as false positive')">False Positive</button>
+    </div>
+  `;
+}
+
+function renderGraph(data) {
+  document.getElementById('graph-placeholder').style.display = 'none';
+
+  const nodes = new vis.DataSet([
+    { id:1, label: data.transaction_id, color:'#6c63ff', font:{color:'#fff'}, size:25 },
+    { id:2, label: document.getElementById('inp-device').value.substring(0,15),  color:'#ff6b6b', font:{color:'#fff'}, size:18 },
+    { id:3, label: document.getElementById('inp-email').value,  color:'#06d6a0', font:{color:'#000'}, size:16 },
+    { id:4, label: document.getElementById('inp-dtype').value,  color:'#ffd166', font:{color:'#000'}, size:14 },
+  ]);
+
+  const edges = new vis.DataSet([
+    { from:1, to:2, label:'FROM_DEVICE',  color:{color:'#2d3148'}, font:{color:'#8892b0',size:10}, arrows:'to' },
+    { from:1, to:3, label:'USES_EMAIL',   color:{color:'#2d3148'}, font:{color:'#8892b0',size:10}, arrows:'to' },
+    { from:1, to:4, label:'DEVICE_TYPE',  color:{color:'#2d3148'}, font:{color:'#8892b0',size:10}, arrows:'to' },
+  ]);
+
+  const container = document.getElementById('graph-container');
+  if (network) network.destroy();
+  network = new vis.Network(container, { nodes, edges }, {
+    physics: { stabilization: { iterations: 80 } },
+    interaction: { hover: true },
+    edges: { smooth: { type:'continuous' } },
+  });
+}
+
+loadStats();
+renderFeed();
+</script>
+</body>
+</html>
